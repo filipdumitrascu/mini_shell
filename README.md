@@ -1,203 +1,45 @@
-# Minishell
+# mini_shell
 
-#### Contributor: Dumitrascu Filip-Teodor
+A Bash-like shell in C for Linux: it runs external commands, connects them with pipes and
+operators, redirects their input and output, and handles variables and a few built-ins.
 
-## Objectives
+> The command-line parser (`util/parser`, built with flex and bison) was provided as starter code;
+> command execution in `src/cmd.c`, `src/main.c` and `src/utils.c` is my implementation.
 
-- Learn how shells create new child processes and connect the I/O to the terminal.
-- Gain a better understanding of the `fork()` function wrapper.
-- Learn to correctly execute commands written by the user and treat errors.
+## Features
 
-## Statement
+| Feature | Syntax | How it is implemented |
+|---|---|---|
+| External commands | `ls -l` | `fork` + `execvp`, the parent waits with `waitpid` |
+| Pipes | `cat file \| grep x \| wc -l` | `pipe` + `dup2`, both sides run in their own process |
+| Sequential | `cmd1 ; cmd2` | runs the second after the first ends |
+| Parallel | `cmd1 & cmd2` | forks both, then waits for both |
+| Conditional | `cmd1 && cmd2`, `cmd1 \|\| cmd2` | runs the second only if the first succeeds / fails |
+| Input redirection | `< file` | `open` + `dup2` on stdin |
+| Output redirection | `> file`, `>> file` | truncate or append, `dup2` on stdout |
+| Error redirection | `2> file`, `2>> file`, `&> file` | `dup2` on stderr, or on both stdout and stderr |
+| Environment variables | `NAME=value`, `$NAME` | `setenv` / `getenv`, expanded inside words |
+| Built-ins | `cd`, `pwd`, `exit`, `quit` | run in the shell process itself, since a child could not change the shell's directory |
 
-### Introduction
+## Example
 
-A shell is a command-line interpreter that provides a text-based user interface for operating systems.
-Bash is both an interactive command language and a scripting language.
-It is used to interact with the file system, applications, operating system and more.
-
-For this assignment you will build a Bash-like shell with minimal functionalities like traversing the file system, running applications, redirecting their output or piping the output from one application into the input of another.
-The details of the functionalities that must be implemented will be further explained.
-
-### Shell Functionalities
-
-#### Changing the Current Directory
-
-The shell will support a built-in command for navigating the file system, called `cd`.
-The current directory path is stored because the user can provide either relative or absolute paths as arguments to the `cd` command.
-
-The built-in `pwd` command will show the current directory path.
-
-Check the following examples below to understand these functionalities.
-
-```sh
-> pwd
-/home/student
-> cd operating-systems/assignments/minishell
-> pwd
-/home/student/operating-systems/assignments/minishell
-> cd inexitent
-no such file or directory
-> cd /usr/lib
-> pwd
-/usr/lib
+```
+> mkdir demo ; cd demo ; pwd
+/home/user/demo
+> echo hello > a.txt && cat a.txt | wc -c
+6
+> NAME=world
+> echo hello $NAME
+hello world
+> false || echo "first one failed"
+first one failed
+> exit
 ```
 
-> **_NOTE:_** Using the `cd` command without any arguments or with more than one argument doesn't affect the current directory path.
-> Make sure this edge case is handled in a way that prevents crashes.
+## Build and run
 
-#### Closing the Shell
-
-Inputting either `quit` or `exit` should close the minishell.
-
-#### Running an Application
-
-Suppose you have an executable named `sum` in the current directory.
-It takes arbitrarily many numbers as arguments and prints their sum to `stdout`.
-The following example shows how the minishell implemented should behave.
-
-```sh
-> ./sum 2 4 1
-7
-```
-
-If the executable is located at the `/home/student/sum` absolute path, the following example should also be valid.
-
-```sh
-> /home/student/sum 2 4 1
-7
-```
-
-Each application will run in a separate child process of the minishell created using [fork](https://man7.org/linux/man-pages/man2/fork.2.html).
-
-#### Environment Variables
-
-The shell will support using environment variables.
-The environment variables will be initially inherited from the `bash` process that started the minishell application.
-
-If an undefined variable is used, its value is the empty string: `""`.
-
-> **_NOTE:_** The following examples contain comments which don't need to be supported by the minishell.
-> They are present here only to give a better understanding of the minishell's functionalities.
-
-```sh
-> NAME="John Doe"                    # Will assign the value "John Doe" to the NAME variable
-> AGE=27                             # Will assign the value 27 to the AGE variable
-> ./identify $NAME $LOCATION $AGE    # Will translate to ./identify "John Doe" "" 27 because $LOCATION is not defined
-```
-
-A variable can be assigned to another variable.
-
-```sh
-> OLD_NAME=$NAME    # Will assign the value of the NAME variable to OLD_NAME
-```
-
-#### Operators
-
-##### Sequential Operator
-
-By using the `;` operator, you can chain multiple commands that will run sequentially, one after another.
-In the command `expr1; expr2` it is guaranteed that `expr1` will finish before `expr2` is be evaluated.
-
-```sh
-> echo "Hello"; echo "world!"; echo "Bye!"
-Hello
-world!
-Bye!
-```
-
-##### Parallel Operator
-
-By using the `&` operator you can chain multiple commands that will run in parallel.
-When running the command `expr1 & expr2`, both expressions are evaluated at the same time (by different processes).
-The order in which the two commands finish is not guaranteed.
-
-```sh
-> echo "Hello" & echo "world!" & echo "Bye!"  # The words may be printed in any order
-world!
-Bye!
-Hello
-```
-
-##### Pipe Operator
-
-With the `|` operator you can chain multiple commands so that the standard output of the first command is redirected to the standard input of the second command.
-
-Hint: Look into [anonymous pipes](https://man7.org/linux/man-pages/man2/pipe.2.html) and file descriptor inheritance while using [fork](https://man7.org/linux/man-pages/man2/fork.2.html).
-
-```sh
-> echo "Bye"                      # command outputs "Bye"
-Bye
-> ./reverse_input
-Hello                             # command reads input "Hello"
-olleH                             # outputs the reversed string "olleH"
-> echo "world" | ./reverse_input  # the output generated by the echo command will be used as input for the reverse_input executable
-dlrow
-```
-
-##### Chain Operators for Conditional Execution
-
-The `&&` operator allows chaining commands that are executed sequentially, from left to right.
-The chain of execution stops at the first command **that exits with an error (return code not 0)**.
-
-```sh
-# throw_error always exits with a return code different than 0 and outputs to stderr "ERROR: I always fail"
-> echo "H" && echo "e" && echo "l" && ./throw_error && echo "l" && echo "o"
-H
-e
-l
-ERROR: I always fail
-```
-
-The `||` operator allows chaining commands that are executed sequentially, from left to right.
-The chain of execution stops at the first command **that exits successfully (return code is 0)**.
-
-```sh
-# throw_error always exits with a return code different than 0 and outputs to stderr "ERROR: I always fail"
-> ./throw_error || ./throw_error || echo "Hello" || echo "world!" || echo "Bye!"
-ERROR: I always fail
-ERROR: I always fail
-Hello
-```
-
-##### Operator Priority
-
-The priority of the available operators is the following.
-The lower the number, the **higher** the priority:
-
-1. Pipe operator (`|`)
-1. Conditional execution operators (`&&` or `||`)
-1. Parallel operator (`&`)
-1. Sequential operator (`;`)
-
-#### I/O Redirection
-
-The shell must support the following redirection options:
-
-- `< filename` - redirects `filename` to standard input
-- `> filename` - redirects standard output to `filename`
-- `2> filename` - redirects standard error to `filename`
-- `&> filename` - redirects standard output and standard error to `filename`
-- `>> filename` - redirects standard output to `filename` in append mode
-- `2>> filename` - redirects standard error to `filename` in append mode
-
-Hint: Look into [open](https://man7.org/linux/man-pages/man2/open.2.html), [dup2](https://man7.org/linux/man-pages/man2/dup.2.html) and [close](https://man7.org/linux/man-pages/man2/close.2.html).
-
-## Support Code
-
-The support code consists of three directories:
-
-- `src/` is the skeleton mini-shell implementation.
-
-- `util/` stores a parser to be used as support code for implementing the assignment.
-  For more information, you can check the `util/parser/README.md` file.
-
-### Building mini-shell
-
-To build mini-shell, run `make` in the `src/` directory:
-
-```console
-student@so:~/.../assignment-mini-shell$ cd src/
-
-student@so:~/.../assignment-mini-shell/src$ make
+```bash
+cd src
+make
+./mini-shell
 ```
